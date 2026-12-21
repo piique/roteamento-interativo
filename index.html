@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Roteamento de mínimo atraso: o caminho mais curto nem sempre é o mais rápido</title>
+  <meta name="description" content="Apresentação interativa sobre roteamento de mínimo atraso em redes: filas, modelo de otimização, Frank-Wolfe, SUMT e Simplex.">
+  <meta name="theme-color" content="#0b1428">
+</head>
+<body>
+  <header class="topo">
+    <a class="marca" href="#1">Roteamento de mínimo atraso</a>
+    <nav id="capitulos" aria-label="Capítulos"></nav>
+  </header>
+  <main>
+    <section id="palco" aria-label="Demonstração interativa"></section>
+    <article id="painel">
+      <h1 id="titulo"></h1>
+      <div id="texto"></div>
+      <p id="fonte"></p>
+    </article>
+  </main>
+  <footer class="nav">
+    <button id="prev" type="button">Anterior</button>
+    <span id="pos" aria-live="polite"></span>
+    <button id="play" type="button">Passar sozinho</button>
+    <button id="next" type="button" class="principal">Próximo</button>
+    <div id="barra" aria-hidden="true"><i></i></div>
+  </footer>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>
