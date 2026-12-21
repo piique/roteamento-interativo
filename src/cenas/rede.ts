@@ -1,6 +1,7 @@
-// Cena da rede real. O mapa fica deitado no chão e cada sentido de cada enlace é uma
-// faixa: a largura mostra a capacidade, a cor mostra o uso e a ALTURA mostra o número
-// médio de pacotes na fila, u / (1 − u). O 3D existe para isso: a fila vira relevo.
+// Cena da rede real. O mapa fica deitado no chão e cada sentido de cada enlace é um cabo:
+// a espessura mostra a capacidade e a cor mostra o uso. Na entrada de cada cabo, uma pilha
+// de cubos mostra o número médio de pacotes na fila, u / (1 − u): um cubo, um pacote.
+// O 3D existe para isso: a fila vira uma pilha que dá para contar.
 // Sem WebGL, a mesma informação aparece em um mapa plano (SVG), com a espessura no
 // lugar da altura.
 import {
@@ -17,8 +18,9 @@ type Modo = 'vazia' | 'curto' | 'otimo';
 interface Estado { rede?: string; carga?: string; modo?: Modo; alternar?: boolean }
 interface Vista { define(util: number[] | null, animar: boolean): void; destroi(): void }
 
-const FILA_MAX = 9.5; // acima disso a altura para de crescer (e acima da capacidade a faixa pulsa)
-const ALTURA = 0.07; // altura de 1 pacote, em unidades do mapa
+const FILA_MAX = 9.5; // limite da espessura no mapa plano
+const CUBO = 0.03; // lado do cubo que representa 1 pacote, em unidades do mapa
+const PILHA_MAX = 15; // a pilha para de crescer aqui; acima da capacidade ela fica cheia e pisca
 const NEUTRO: [number, number, number] = [86, 108, 158];
 
 /** Longitude e latitude viram x (leste) e z (sul), com o mapa cabendo em 2 unidades. */
@@ -50,11 +52,11 @@ function vista3d(el: HTMLElement, rede: Rede, ctx: Contexto): Vista {
   const tela = render.domElement;
   tela.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;touch-action:pan-y;cursor:grab';
   tela.setAttribute('role', 'img');
-  tela.setAttribute('aria-label', `Mapa em 3D da rede ${rede.nome}. A altura de cada enlace mostra a fila.`);
+  tela.setAttribute('aria-label', `Mapa em 3D da rede ${rede.nome}. Em cada enlace, uma pilha de cubos mostra os pacotes na fila.`);
   el.appendChild(tela);
 
-  cenario.add(new AmbientLight(0xffffff, 0.75));
-  const sol = new DirectionalLight(0xffffff, 1.1);
+  cenario.add(new AmbientLight(0xffffff, 0.7));
+  const sol = new DirectionalLight(0xffffff, 1.0);
   sol.position.set(-1.5, 3, 2);
   cenario.add(sol);
   const grade = new GridHelper(6, 48, 0x2a3a5e, 0x1b2947);
@@ -62,53 +64,62 @@ function vista3d(el: HTMLElement, rede: Rede, ctx: Contexto): Vista {
   cenario.add(grade);
 
   // nós
-  const geoNo = new CylinderGeometry(0.024, 0.024, 0.014, 24);
+  const geoNo = new CylinderGeometry(0.03, 0.03, 0.016, 28);
   const matNo = new MeshLambertMaterial({ color: 0xe8edf7 });
   for (const p of pos) {
     const no = new Mesh(geoNo, matNo);
-    no.position.set(p.x, 0.007, p.z);
+    no.position.set(p.x, 0.008, p.z);
     cenario.add(no);
   }
 
-  // uma faixa por arco, deslocada para um lado do eixo (o sentido contrário fica do outro)
-  const geoFaixa = new BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
+  // Cada sentido de cada enlace é um cabo (a espessura mostra a capacidade), deslocado
+  // para um lado do eixo. Perto da entrada do cabo fica a pilha de pacotes em espera.
+  const geoCabo = new CylinderGeometry(1, 1, 1, 14).rotateZ(Math.PI / 2);
   const arcos = Array.from({ length: m }, (_, a) => {
     const u = pos[rede.cauda[a]], v = pos[rede.cabeca[a]];
     const dx = v.x - u.x, dz = v.z - u.z, comp = Math.hypot(dx, dz);
-    const largura = 0.012 + 0.02 * rede.cap[a];
-    const desvio = largura / 2 + 0.004;
-    const nx = -dz / comp, nz = dx / comp;
+    const r = 0.004 + 0.008 * rede.cap[a];
+    const desvio = r + 0.004;
+    const nx = -dz / comp, nz = dx / comp, dirX = dx / comp, dirZ = dz / comp;
     const mat = new MeshLambertMaterial({ color: 0xffffff, emissive: 0x000000 });
-    const malha = new Mesh(geoFaixa, mat);
-    malha.position.set((u.x + v.x) / 2 + nx * desvio, 0, (u.z + v.z) / 2 + nz * desvio);
+    const malha = new Mesh(geoCabo, mat);
+    malha.position.set((u.x + v.x) / 2 + nx * desvio, r, (u.z + v.z) / 2 + nz * desvio);
     malha.rotation.y = -Math.atan2(dz, dx);
-    malha.scale.set(Math.max(0.01, comp - 0.06), 0.006, largura);
+    malha.scale.set(Math.max(0.01, comp - 0.07), r, r);
     cenario.add(malha);
+    const s0 = Math.min(0.15, comp * 0.3), lado = desvio + r + CUBO / 2 + 0.004;
     return {
-      malha, mat, comp, dirX: dx / comp, dirZ: dz / comp, ox: u.x + nx * desvio, oz: u.z + nz * desvio,
-      h: 0.006, hAlvo: 0.006, cor: new Color(), corAlvo: new Color(), uso: 0, acima: false,
+      mat, comp, r, dirX, dirZ, ox: u.x + nx * desvio, oz: u.z + nz * desvio,
+      px: u.x + nx * lado + dirX * s0, pz: u.z + nz * lado + dirZ * s0,
+      cor: new Color(), corAlvo: new Color(), uso: 0, acima: false, n: 0, nAlvo: 0,
     };
   });
 
-  // pacotes: bolinhas que andam sobre a faixa, mais lentas onde há congestionamento
+  // pilhas: cada cubo é um pacote na fila do enlace
+  const cubos = new InstancedMesh(new BoxGeometry(CUBO, CUBO, CUBO), new MeshLambertMaterial({ color: 0xffffff }), m * PILHA_MAX);
+  const corCubo = new Color();
+  for (let i = 0; i < m * PILHA_MAX; i++) cubos.setColorAt(i, corCubo.setRGB(1, 1, 1));
+  cenario.add(cubos);
+
+  // pacotes em trânsito: bolinhas que andam pelo cabo, mais lentas onde há congestionamento
   const POR_ARCO = 6;
-  const pacotes = new InstancedMesh(new SphereGeometry(0.0085, 10, 8), new MeshLambertMaterial({ color: 0xffffff, emissive: 0x8899bb }), m * POR_ARCO);
+  const pacotes = new InstancedMesh(new SphereGeometry(0.008, 10, 8), new MeshLambertMaterial({ color: 0xffffff, emissive: 0x99a8c8 }), m * POR_ARCO);
   const fase = Float32Array.from({ length: m * POR_ARCO }, (_, i) => ((i % POR_ARCO) + ((i * 0.618) % 1) * 0.6) / POR_ARCO);
   const matriz = new Matrix4();
   cenario.add(pacotes);
 
-  // rótulos dos nós (HTML por cima do canvas)
+  // rótulos (HTML por cima do canvas): nomes dos nós e avisos de enlace estourado
   const camada = document.createElement('div');
   camada.className = 'rotulos-rede';
   el.appendChild(camada);
+  const mostraRotulos = rede.nos.length <= 24;
   const rotulos = rede.nos.map(n => {
     const d = document.createElement('span');
-    d.textContent = NOMES[n.id] ?? '';
+    d.textContent = mostraRotulos ? NOMES[n.id] ?? '' : '';
     camada.appendChild(d);
     return d;
   });
-  const mostraRotulos = rede.nos.length <= 24;
-  camada.hidden = !mostraRotulos;
+  let estouros: { arco: number; el: HTMLElement }[] = [];
 
   // câmera: órbita em torno do centro; arrastar gira
   let az = 0.32, elev = 0.6, raio = 3;
@@ -139,33 +150,47 @@ function vista3d(el: HTMLElement, rede: Rede, ctx: Contexto): Vista {
   const alvo = new Vector3(0, 0.16, 0);
   const ponto = new Vector3();
   let quadro = 0, antes = performance.now(), t = 0, vazia = true;
+  const naTela = (e: HTMLElement, x: number, y: number, z: number, ancora: string) => {
+    ponto.set(x, y, z).project(camera);
+    e.style.transform = `translate(${((ponto.x + 1) / 2) * larg}px, ${((1 - ponto.y) / 2) * alt}px) ${ancora}`;
+  };
 
   function laco(agora: number) {
     quadro = requestAnimationFrame(laco);
     const dt = Math.min(0.05, (agora - antes) / 1000);
     antes = agora; t += dt;
-    const k = ctx.reduzMovimento ? 1 : 1 - Math.exp(-dt * 5);
-    const pulso = ctx.reduzMovimento ? 0.7 : 0.55 + 0.45 * Math.sin(t * 5);
-    for (const a of arcos) {
-      a.h += (a.hAlvo - a.h) * k;
-      a.cor.lerp(a.corAlvo, k);
-      a.malha.scale.y = a.h;
-      a.mat.color.copy(a.cor);
-      a.mat.emissive.copy(a.cor).multiplyScalar(a.acima ? 0.3 + 0.6 * pulso : 0.3);
-    }
-    let i = 0;
+    const k = ctx.reduzMovimento ? 1 : 1 - Math.exp(-dt * 4);
+    const pulso = ctx.reduzMovimento ? 0.7 : 0.5 + 0.5 * Math.sin(t * 5);
+    let i = 0, c = 0;
     for (let a = 0; a < m; a++) {
       const arco = arcos[a];
+      arco.n += (arco.nAlvo - arco.n) * k;
+      arco.cor.lerp(arco.corAlvo, k);
+      arco.mat.color.copy(arco.cor);
+      arco.mat.emissive.copy(arco.cor).multiplyScalar(arco.acima ? 0.2 + 0.4 * pulso : 0.22);
+
+      corCubo.copy(arco.cor).multiplyScalar(arco.acima ? 0.75 + 0.45 * pulso : 1);
+      for (let j = 0; j < PILHA_MAX; j++, c++) {
+        const q = Math.max(0, Math.min(1, arco.n - j));
+        if (q < 0.03) { matriz.makeScale(0, 0, 0); cubos.setMatrixAt(c, matriz); continue; }
+        const e = 0.3 + 0.7 * q; // o cubo do topo cresce conforme a fila aumenta
+        matriz.makeScale(e, e, e).setPosition(arco.px, CUBO / 2 + j * CUBO * 1.32, arco.pz);
+        cubos.setMatrixAt(c, matriz);
+        cubos.setColorAt(c, corCubo);
+      }
+
       const ativos = vazia ? 0 : Math.max(1, Math.round(Math.min(arco.uso, 1) * POR_ARCO));
       const vel = ctx.reduzMovimento ? 0 : (0.32 * (1 - Math.min(arco.uso, 0.94)) + 0.012) / arco.comp;
       for (let j = 0; j < POR_ARCO; j++, i++) {
         if (j >= ativos) { matriz.makeScale(0, 0, 0); pacotes.setMatrixAt(i, matriz); continue; }
         fase[i] = (fase[i] + vel * dt) % 1;
-        const s = 0.03 + fase[i] * (arco.comp - 0.06);
-        matriz.makeTranslation(arco.ox + arco.dirX * s, arco.h + 0.012, arco.oz + arco.dirZ * s);
+        const s = 0.035 + fase[i] * (arco.comp - 0.07);
+        matriz.makeTranslation(arco.ox + arco.dirX * s, arco.r * 2 + 0.006, arco.oz + arco.dirZ * s);
         pacotes.setMatrixAt(i, matriz);
       }
     }
+    cubos.instanceMatrix.needsUpdate = true;
+    if (cubos.instanceColor) cubos.instanceColor.needsUpdate = true;
     pacotes.instanceMatrix.needsUpdate = true;
 
     const balanco = ctx.reduzMovimento || mexeu ? 0 : 0.16 * Math.sin(t * 0.22);
@@ -174,11 +199,10 @@ function vista3d(el: HTMLElement, rede: Rede, ctx: Contexto): Vista {
     camera.lookAt(alvo);
     render.render(cenario, camera);
 
-    if (mostraRotulos) {
-      pos.forEach((p, n) => {
-        ponto.set(p.x, 0.03, p.z).project(camera);
-        rotulos[n].style.transform = `translate(${((ponto.x + 1) / 2) * larg}px, ${((1 - ponto.y) / 2) * alt}px) translate(-50%, 0.5em)`;
-      });
+    if (mostraRotulos) pos.forEach((p, n) => naTela(rotulos[n], p.x, 0.02, p.z, 'translate(-50%, 0.55em)'));
+    for (const e of estouros) {
+      const arco = arcos[e.arco];
+      naTela(e.el, arco.px, CUBO * 1.32 * Math.min(arco.n, PILHA_MAX) + 0.02, arco.pz, 'translate(-50%, -120%)');
     }
   }
   quadro = requestAnimationFrame(laco);
@@ -186,13 +210,22 @@ function vista3d(el: HTMLElement, rede: Rede, ctx: Contexto): Vista {
   return {
     define(util, animar) {
       vazia = util === null;
+      for (const e of estouros) e.el.remove();
+      estouros = [];
       arcos.forEach((a, i) => {
         const u = util ? util[i] : 0;
         a.uso = u; a.acima = u >= 1;
-        a.hAlvo = util ? Math.max(0.006, ALTURA * (u >= 1 ? FILA_MAX * 1.3 : Math.min(fila(u), FILA_MAX))) : 0.006;
+        a.nAlvo = util ? (u >= 1 ? PILHA_MAX : Math.min(fila(u), PILHA_MAX - 3)) : 0;
         const [r, g, b] = util ? corUso(u) : NEUTRO;
         a.corAlvo.setRGB(r / 255, g / 255, b / 255);
-        if (!animar) { a.h = a.hAlvo; a.cor.copy(a.corAlvo); }
+        if (!animar) { a.n = a.nAlvo; a.cor.copy(a.corAlvo); }
+        if (u >= 1) {
+          const d = document.createElement('span');
+          d.className = 'estouro';
+          d.textContent = `${num(u, 1)}× a capacidade`;
+          camada.appendChild(d);
+          estouros.push({ arco: i, el: d });
+        }
       });
     },
     destroi() {
@@ -289,10 +322,9 @@ export const cenaRede: FabricaDeCena = (el, ctx): Cena => {
     vista!.define(util, animar);
 
     botoes.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.modo === modo)));
-    const dim = em3d ? 'Altura' : 'Espessura';
-    legenda.innerHTML = util
-      ? `<span>${dim}: pacotes na fila</span><span>Cor: uso do enlace <i class="escala"></i></span>`
-      : `<span>Largura: capacidade do enlace</span>`;
+        legenda.innerHTML = util
+      ? `<span>${em3d ? '<i class="cubo"></i> 1 cubo = 1 pacote na fila do enlace' : 'Espessura: pacotes na fila'}</span><span>Cor: uso do enlace <i class="escala"></i></span>`
+      : `<span>Espessura: capacidade do enlace</span>`;
     if (!util) {
       aviso.innerHTML = `<strong>${rede.nome}</strong>${rede.nos.length} nós e ${rede.cap.length / 2} enlaces, cada um com dois sentidos`;
       return;

@@ -141,3 +141,6 @@ main { display: grid; grid-template-columns: minmax(0, 1.62fr) minmax(0, 1fr); g
 .cena-quadro .passo { display: grid; gap: 0.4em; justify-items: center; max-width: 30em; }
 .cena-quadro .passo small { color: var(--palco-suave); font-size: 0.8em; line-height: 1.4; }
 .cena-quadro .seta { color: var(--palco-suave); font-size: 1.4em; line-height: 1; }
+
+.rotulos-rede .estouro { font-size: 0.72em; font-weight: 700; color: #fff; background: var(--saturado); padding: 0.1em 0.55em; border-radius: 99px; text-shadow: none; }
+.legenda .cubo { display: inline-block; width: 0.7em; height: 0.7em; background: var(--alerta); border-radius: 2px; vertical-align: baseline; }

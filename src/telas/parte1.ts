@@ -28,9 +28,9 @@ export const parte1: Tela[] = [
     cena: 'rede', estado: { modo: 'vazia' },
     texto: `
       <p>Esta é a Abilene, uma rede acadêmica dos Estados Unidos: 12 nós ligados por 15 enlaces.</p>
-      <p>Cada enlace tem uma <strong>capacidade</strong>, o máximo de tráfego que ele consegue transportar. No desenho, a largura da faixa mostra a capacidade.</p>
+      <p>Cada enlace tem uma <strong>capacidade</strong>, o máximo de tráfego que ele consegue transportar. No desenho, a espessura do cabo mostra a capacidade.</p>
       <p>Quase todos comportam 9.920 Mbit/s. Um deles, entre Atlanta e Indianápolis, só 2.480.</p>
-      <p>Cada enlace funciona nos dois sentidos, por isso aparece como duas faixas lado a lado.</p>`,
+      <p>Cada enlace funciona nos dois sentidos, por isso aparece como dois cabos lado a lado.</p>`,
     fonte: `Rede Abilene, instância da ${SNDLIB} (Orlowski et al., 2010).`,
   },
   {
@@ -40,7 +40,8 @@ export const parte1: Tela[] = [
     texto: `
       <p>Cada par de cidades tem uma <strong>demanda</strong>: quanto tráfego uma envia para a outra. Aqui são 132 pares.</p>
       <p>Se cada par manda tudo pelo caminho com menos saltos, o tráfego se acumula em poucos enlaces.</p>
-      <p>A altura de cada faixa é o número de pacotes na fila daquele enlace. Onde chega mais tráfego do que a capacidade, a fila cresce sem parar.</p>
+      <p>Cada <strong>cubo</strong> é um pacote esperando na fila para entrar no enlace. Quanto mais alta a pilha, maior a espera. As bolinhas são os pacotes em trânsito: no enlace cheio, andam devagar.</p>
+      <p>Onde chega mais tráfego do que a capacidade, a fila cresce sem parar.</p>
       <p class="nota">As demandas são as medidas na Abilene, todas reduzidas na mesma proporção para caberem na rede (a carga 0,5 da pesquisa).</p>`,
     fonte: FONTE_REDE,
   },
@@ -50,7 +51,7 @@ export const parte1: Tela[] = [
     cena: 'rede', estado: { modo: 'otimo', alternar: true },
     texto: `
       <p>A rede é a mesma e a demanda também. Só mudou a decisão: <strong>quanto tráfego mandar por cada caminho</strong>.</p>
-      <p>Parte do tráfego agora faz um caminho mais longo. Em troca, nenhum enlace passa de 53% de uso.</p>
+      <p>Parte do tráfego agora faz um caminho mais longo. Em troca, nenhum enlace passa de 53% de uso e as pilhas quase somem.</p>
       <p>A soma das filas fica em 11,84 pacotes. É o menor valor possível para esta rede com esta demanda.</p>
       <p>Compare os dois roteamentos nos botões.</p>`,
     fonte: FONTE_REDE,
