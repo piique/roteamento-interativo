@@ -75,7 +75,9 @@ export const cenaDois: FabricaDeCena = (el, ctx): Cena => {
       const f = fluxos[i], u = f / t.cap, n = f / (t.cap - f);
       attrs(t.fluxo, { stroke: corUsoCss(u), 'stroke-width': Math.max(0, t.esp * u), opacity: f > 0.005 ? 1 : 0 });
       const marginal = comMarginal ? `, custo marginal ${num(t.cap / (t.cap - f) ** 2)}` : '';
-      t.rot.textContent = `capacidade ${t.cap}, fluxo ${num(f)}, uso ${pct(u)}, fila ${num(n)}${marginal}`;
+      t.rot.textContent = comMarginal
+        ? `capacidade ${t.cap}, fluxo ${num(f)}, fila ${num(n)}${marginal}`
+        : `capacidade ${t.cap}, fluxo ${num(f)}, uso ${pct(u)}, fila ${num(n)}`;
     });
     attrs(ponto, { cx: gx(x), cy: gy(soma(x)) });
     attrs(guia, { x1: gx(x), y1: G.y0, x2: gx(x), y2: gy(soma(x)) });

@@ -116,7 +116,7 @@ main { display: grid; grid-template-columns: minmax(0, 1.62fr) minmax(0, 1fr); g
   #pos { min-width: 0; }
 }
 /* no celular o desenho encolhe; os textos do SVG crescem para continuar legíveis */
-@media (max-width: 600px) { .cena svg text { font-size: 23px; } }
+@media (max-width: 600px) { .cena svg text { font-size: 23px; } .cena svg text.rotulo-eixo { font-size: 20px; } }
 @media (max-width: 600px) { .marca { display: none; } #capitulos { margin-left: 0; } }
 @media (max-width: 420px) { #play { display: none; } }
 
