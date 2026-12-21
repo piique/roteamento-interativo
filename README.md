@@ -3,6 +3,8 @@
 Apresentação web interativa sobre roteamento de mínimo atraso em redes: por que o caminho mais
 curto nem sempre é o mais rápido, como isso vira um modelo de otimização e como ele é resolvido.
 
+**Abrir o site:** https://roteamento.pedrovilaca.dev/
+
 Em construção. Por enquanto estão prontos os capítulos 1 a 6 (abertura, o problema, a fila, o
 exemplo dos dois enlaces, o modelo e a convexidade).
 
@@ -27,3 +29,8 @@ guarda cópias sem alteração das instâncias e dos resultados brutos usados pe
 (repositório da pesquisa, commit `810c692`).
 
 Site feito por Pedro Henrique Vilaça Valverde com auxílio de IA (Claude, da Anthropic).
+
+## Licença
+
+Código sob licença [MIT](LICENSE). A pasta `dados/` não é coberta por ela: as instâncias são da
+SNDlib e os resultados são da pesquisa citada acima.
