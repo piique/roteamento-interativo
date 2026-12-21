@@ -3,8 +3,8 @@
 Apresentação web interativa sobre roteamento de mínimo atraso em redes: por que o caminho mais
 curto nem sempre é o mais rápido, como isso vira um modelo de otimização e como ele é resolvido.
 
-Em construção. Por enquanto estão prontos os capítulos 1 a 4 (abertura, o problema, a fila e o
-exemplo dos dois enlaces).
+Em construção. Por enquanto estão prontos os capítulos 1 a 6 (abertura, o problema, a fila, o
+exemplo dos dois enlaces, o modelo e a convexidade).
 
 ## Como rodar
 

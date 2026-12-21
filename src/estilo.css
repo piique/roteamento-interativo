@@ -149,3 +149,20 @@ main { display: grid; grid-template-columns: minmax(0, 1.62fr) minmax(0, 1fr); g
 .legenda .via { display: inline-block; width: 1.7em; height: 0.5em; border-radius: 99px; margin-right: 0.45em; vertical-align: middle; }
 .legenda .via.livre { background: var(--livre); } .legenda .via.lento { background: var(--alerta); } .legenda .via.parado { background: var(--saturado); }
 .legenda .pacote { display: inline-block; width: 0.5em; height: 0.5em; border-radius: 50%; background: #fff; margin-right: 0.45em; vertical-align: middle; }
+
+/* ---------- superfície e modelo ---------- */
+.rotulos-rede .etiqueta { font-size: 0.78em; font-weight: 700; color: var(--palco); background: var(--sinal-claro); padding: 0.05em 0.5em; border-radius: 99px; text-shadow: none; font-variant-numeric: tabular-nums; }
+.rotulos-rede .etiqueta.clara { background: #fff; font-weight: 600; }
+.cena-superficie .controles { justify-content: flex-start; }
+.cena-modelo .aviso-palco { position: static; padding: 0.9em 1em 0; }
+[hidden] { display: none !important; }
+
+/* quadro do modelo completo */
+.modelo-completo { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.8em; width: 100%; max-width: 62em; text-align: left; align-items: stretch; }
+.modelo-completo > div { background: rgb(19 32 61 / 0.85); border: 1px solid var(--palco-linha); border-radius: 12px; padding: 0.9em 1em; }
+.modelo-completo h2 { margin: 0 0 0.5em; font-family: var(--titulo); font-size: 1em; font-weight: 700; color: var(--sinal-claro); }
+.modelo-completo p { margin: 0 0 0.6em; font-size: 0.82em; line-height: 1.45; color: var(--palco-suave); }
+.modelo-completo .mat { display: block; font-size: 1.12em; margin: 0.15em 0 0.5em; color: var(--palco-texto); white-space: normal; }
+.cena-quadro .classe { font-size: 0.9em; color: var(--palco-suave); max-width: 40em; }
+.cena-quadro .classe strong { color: var(--palco-texto); }
+@media (max-width: 900px) { .modelo-completo { grid-template-columns: 1fr; } .cena-quadro { justify-content: flex-start; overflow-y: auto; } }
