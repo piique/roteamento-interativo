@@ -72,10 +72,13 @@ export const cenaModelo: FabricaDeCena = (el, ctx): Cena => {
     });
     for (const n of nos) {
       n.nota.textContent = foco !== 'restricoes' ? (n.nome === 'A' ? 'envia 4' : n.nome === 'B' ? 'recebe 4' : '') :
-        n.nome === 'A' ? `sai ${num(r[0])} + ${num(r[1])} + ${num(r[2])} = 4` :
+        n.nome === 'A' ? `em A: sai ${num(r[0])} + ${num(r[1])} + ${num(r[2])} = 4` :
         n.nome === 'B' ? 'chega 4' :
         `entra ${num(r[n.nome === 'C' ? 1 : 2])} = sai ${num(r[n.nome === 'C' ? 1 : 2])}`;
     }
+    // a conta do nó A é comprida: vai para o canto, longe das linhas, em vez de ficar sobre o enlace A–C
+    const notaA = nos.find(n => n.nome === 'A')!.nota;
+    attrs(notaA, foco === 'restricoes' ? { x: 24, y: 34 } : { x: NO.A.x - 60, y: NO.A.y - 44 });
     controles[0].value = String(x[0]); controles[1].value = String(x[1]);
     const total = phi(x[0], x[1]);
     aviso.innerHTML = foco === 'objetivo' || foco === 'rede'

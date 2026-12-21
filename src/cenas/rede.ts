@@ -198,7 +198,11 @@ function vista3d(el: HTMLElement, rede: Rede, ctx: Contexto): Vista {
     render.render(cenario, camera);
 
     if (mostraRotulos) pos.forEach((p, n) => naTela(rotulos[n], p.x, 0.01, p.z, 'translate(-50%, 0.6em)'));
-    for (const e of avisos) naTela(e.el, arcos[e.arco].mx, 0.02, arcos[e.arco].mz, 'translate(-50%, -150%)');
+    // numa via que corre de norte a sul, o aviso vai ao lado dela; assim ele não cobre o nome do nó de cima
+    for (const e of avisos) {
+      const i = e.arco, dx = pos[rede.cabeca[i]].x - pos[rede.cauda[i]].x, dz = pos[rede.cabeca[i]].z - pos[rede.cauda[i]].z;
+      naTela(e.el, arcos[i].mx, 0.02, arcos[i].mz, Math.abs(dz) > Math.abs(dx) ? 'translate(0.9em, -50%)' : 'translate(-50%, -150%)');
+    }
   }
   quadro = requestAnimationFrame(laco);
 
