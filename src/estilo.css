@@ -72,7 +72,9 @@ main { display: grid; grid-template-columns: minmax(0, 1.62fr) minmax(0, 1fr); g
 .nav button { font-size: 0.8em; padding: 0.5em 1.1em; border-radius: 8px; border: 1px solid #b9c2d2; background: var(--folha); }
 .nav button:hover:not(:disabled) { background: #e2e7f0; }
 .nav button:disabled { opacity: 0.4; cursor: default; }
-.nav button.principal { background: var(--sinal); border-color: var(--sinal); color: #fff; font-weight: 600; margin-left: auto; padding-inline: 1.6em; }
+.nav button.principal { background: var(--sinal); border-color: var(--sinal); color: #fff; font-weight: 600; padding-inline: 1.6em; }
+.nav #creditos { margin-left: auto; font-size: 0.68em; color: var(--suave); }
+.nav #creditos + .principal { margin-left: 0.6em; }
 .nav button.principal:hover:not(:disabled) { background: #2450c0; }
 .nav #play[aria-pressed="true"] { background: var(--tinta); color: #fff; border-color: var(--tinta); }
 #pos { font-size: 0.75em; color: var(--suave); font-variant-numeric: tabular-nums; min-width: 4.5em; }
@@ -182,3 +184,29 @@ main { display: grid; grid-template-columns: minmax(0, 1.62fr) minmax(0, 1fr); g
 
 /* ---------- seletores de rede, carga e roteamento ---------- */
 .cena-rede .grupos { display: flex; flex-wrap: wrap; gap: 0.45em 1.1em; align-items: center; }
+
+/* ---------- capítulos finais: diagramas, fichas, referências ---------- */
+.fluxo { display: grid; justify-items: center; gap: 0.45em; width: 100%; max-width: 30em; }
+.fluxo-titulo { margin: 0 0 0.3em; color: var(--palco-suave); font-size: 0.85em; }
+.fluxo-volta { margin: 0.2em 0 0; color: var(--alerta); font-size: 0.85em; }
+.caixa { display: grid; gap: 0.25em; width: 100%; background: rgb(19 32 61 / 0.85); border: 1px solid var(--palco-linha); border-radius: 12px; padding: 0.8em 1em; }
+.caixa strong { font-family: var(--titulo); font-size: 1.05em; }
+.caixa small { color: var(--palco-suave); font-size: 0.8em; line-height: 1.4; }
+.esquema { display: grid; grid-template-columns: 1fr auto 1fr auto 1fr auto 1fr; align-items: stretch; gap: 0.5em; width: 100%; max-width: 62em; }
+.esquema .seta { align-self: center; }
+.esquema .caixa { align-content: center; }
+#texto .ficha { font-size: 0.82em; line-height: 1.45; border-left: 3px solid var(--sinal); padding-left: 0.8em; color: var(--suave); }
+#texto .ficha strong { color: var(--tinta); }
+.referencias { width: 100%; max-width: 54em; max-height: 100%; overflow-y: auto; text-align: left; font-size: 0.78em; line-height: 1.45; padding-right: 0.5em; }
+.referencias h2 { margin: 1.1em 0 0.4em; font-family: var(--titulo); font-size: 1.1em; color: var(--sinal-claro); }
+.referencias h2:first-child { margin-top: 0; }
+.referencias ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 0.6em; }
+.referencias li, .referencias p { color: var(--palco-texto); margin: 0 0 0.5em; }
+.referencias a { color: var(--sinal-claro); overflow-wrap: anywhere; }
+.referencias.creditos { max-width: 40em; font-size: 0.86em; }
+@media (max-width: 900px) {
+  .esquema { grid-template-columns: 1fr; justify-items: center; } .esquema .seta { transform: rotate(90deg); }
+  .nav #creditos { display: none; }
+  .nav #creditos + .principal { margin-left: auto; }
+  .cena-quadro:has(.referencias) { max-height: 62vh; }
+}
