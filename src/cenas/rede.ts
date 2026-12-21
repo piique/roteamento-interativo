@@ -69,8 +69,7 @@ function vista3d(el: HTMLElement, rede: Rede, ctx: Contexto): Vista {
   cenario.add(sol);
 
   // contorno do território, para o desenho ser lido como um mapa
-  const contorno = CONTORNOS[rede.id];
-  if (contorno) {
+  for (const contorno of CONTORNOS[rede.id] ?? []) {
     const forma = new Shape(contorno.map(([lon, lat]) => { const p = proj(lon, lat); return new Vector2(p.x, -p.z); }));
     const chao = new Mesh(new ShapeGeometry(forma).rotateX(-Math.PI / 2), new MeshBasicMaterial({ color: 0x17274c }));
     chao.position.y = -0.004;
