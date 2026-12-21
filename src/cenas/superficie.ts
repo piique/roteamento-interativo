@@ -3,18 +3,25 @@
 // É aqui que o 3D faz diferença: a convexidade vira um vale único, que dá para ver e testar
 // soltando bolinhas. Sem WebGL, o mesmo relevo aparece visto de cima, em cores.
 import {
-  AmbientLight, BufferAttribute, BufferGeometry, Color, DirectionalLight, DoubleSide, InstancedMesh, LineBasicMaterial, LineLoop,
+  AmbientLight, BufferAttribute, BufferGeometry, Color, DirectionalLight, DoubleSide, InstancedMesh, Line, LineBasicMaterial, LineLoop,
   LineSegments, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial, PerspectiveCamera, SRGBColorSpace, Scene, SphereGeometry,
   Vector3, WebGLRenderer,
 } from 'three';
 import type { Cena, Contexto, FabricaDeCena } from '../motor';
 import { DEMANDA, OTIMO, phi } from '../lib/toy';
+import { barreira, frankWolfe, sumt } from '../lib/toyalg';
 import { corUso } from '../lib/cor';
 import { num } from '../lib/fmt';
 import { svg, transicao } from '../lib/svg';
 import { passoMorroAbaixo, type Funcao } from './descida';
 
-interface Estado { relevo?: boolean; x?: [number, number]; otimo?: boolean; bolinhas?: boolean; comparar?: boolean; falsa?: boolean; soltaSozinho?: boolean }
+interface Estado {
+  relevo?: boolean; x?: [number, number]; otimo?: boolean; bolinhas?: boolean; comparar?: boolean; falsa?: boolean; soltaSozinho?: boolean;
+  fw?: { k: number; fase?: 'custos' | 'alvo' };  // Frank-Wolfe: mostra as iterações 0..k
+  sumt?: { k: number };                          // SUMT: mostra os subproblemas 0..k (−1: só o ponto inicial)
+  passos?: boolean;                              // botões para avançar e voltar um passo
+}
+type Par = [number, number];
 
 const CANTOS: [number, number][] = [[0, -1.0], [-0.98, 0.7], [0.98, 0.7]]; // direto, por C, por D (x, z)
 const NOMES_CANTOS = ['tudo direto', 'tudo por C', 'tudo por D'];
@@ -38,8 +45,14 @@ function temWebGL(): boolean {
   try { const c = document.createElement('canvas'); return !!(c.getContext('webgl2') || c.getContext('webgl')); } catch { return false; }
 }
 
+interface Quadro {
+  f: Funcao; faixa: readonly [number, number]; relevo: number;
+  ponto: Par; mostraPonto: boolean; rotuloPonto: string; otimo: boolean; bolinhas: Par[];
+  trilha: Par[];      // caminho já percorrido por um algoritmo
+  alvo: Par | null;   // canto para onde o Frank-Wolfe aponta
+}
 interface Vista {
-  desenha(e: { f: Funcao; faixa: readonly [number, number]; relevo: number; ponto: [number, number]; otimo: boolean; bolinhas: [number, number][]; ehReal: boolean }): void;
+  desenha(e: Quadro): void;
   destroi(): void;
 }
 
@@ -99,6 +112,18 @@ function vista3d(el: HTMLElement, ctx: Contexto): Vista {
   geoHastes.setAttribute('position', new BufferAttribute(posHastes, 3));
   cenario.add(new LineSegments(geoHastes, new LineBasicMaterial({ color: 0x4a62a0 })));
 
+  // caminho de um algoritmo: linha sobre o relevo, um nó por iteração e o segmento até o alvo
+  const TRILHA_MAX = 120;
+  const posTrilha = new Float32Array(TRILHA_MAX * 3), posAlvo = new Float32Array(6);
+  const geoTrilha = new BufferGeometry(), geoAlvo = new BufferGeometry();
+  geoTrilha.setAttribute('position', new BufferAttribute(posTrilha, 3));
+  geoAlvo.setAttribute('position', new BufferAttribute(posAlvo, 3));
+  const linhaTrilha = new Line(geoTrilha, new LineBasicMaterial({ color: 0xffffff }));
+  const linhaAlvo = new Line(geoAlvo, new LineBasicMaterial({ color: 0xffd27a }));
+  const nosTrilha = new InstancedMesh(new SphereGeometry(0.014, 12, 8), new MeshBasicMaterial({ color: 0xffffff }), TRILHA_MAX);
+  linhaTrilha.frustumCulled = linhaAlvo.frustumCulled = nosTrilha.frustumCulled = false;
+  cenario.add(linhaTrilha, linhaAlvo, nosTrilha);
+
   const marcador = new Mesh(new SphereGeometry(0.035, 24, 16), new MeshBasicMaterial({ color: 0x7ea2ff }));
   const haste = new LineSegments(new BufferGeometry().setFromPoints([new Vector3(), new Vector3()]), new LineBasicMaterial({ color: 0x7ea2ff }));
   const marcaOtimo = new Mesh(new SphereGeometry(0.022, 20, 12), new MeshBasicMaterial({ color: 0xffffff }));
@@ -138,7 +163,7 @@ function vista3d(el: HTMLElement, ctx: Contexto): Vista {
   observa.observe(el);
 
   const alvo = new Vector3(0, 0.14, 0.22), v = new Vector3(), cor = new Color(), matriz = new Matrix4();
-  let atual: Parameters<Vista['desenha']>[0] | null = null;
+  let atual: Quadro | null = null;
   let quadro = 0, t = 0, antes = performance.now();
   const naTela = (e: HTMLElement, x: number, y: number, z: number, ancora: string) => {
     v.set(x, y, z).project(camera);
@@ -149,7 +174,7 @@ function vista3d(el: HTMLElement, ctx: Contexto): Vista {
     quadro = requestAnimationFrame(laco);
     t += Math.min(0.05, (agora - antes) / 1000); antes = agora;
     if (!atual) return;
-    const { f, faixa, relevo, ponto, otimo, bolinhas, ehReal } = atual;
+    const { f, faixa, relevo, ponto, mostraPonto, rotuloPonto, otimo, bolinhas, trilha, alvo: mira } = atual;
     const y = (b0: number, b1: number) => relevo * ALTURA * altura(f, faixa, b0, b1);
     bary.forEach(([b0, b1], k) => {
       const p = noPlano(b0, b1), h = altura(f, faixa, b0, b1);
@@ -170,10 +195,10 @@ function vista3d(el: HTMLElement, ctx: Contexto): Vista {
     const pp = noPlano(ponto[0], ponto[1]), yp = y(ponto[0], ponto[1]);
     marcador.position.set(pp.x, yp + 0.03, pp.z);
     haste.geometry.setFromPoints([new Vector3(pp.x, 0, pp.z), new Vector3(pp.x, yp, pp.z)]);
-    marcador.visible = haste.visible = ehReal;
+    marcador.visible = haste.visible = mostraPonto;
     const po = noPlano(OTIMO.direto / DEMANDA, OTIMO.viaC / DEMANDA);
     marcaOtimo.position.set(po.x, 0.02, po.z);
-    marcaOtimo.visible = otimo && ehReal;
+    marcaOtimo.visible = otimo;
     for (let i = 0; i < 12; i++) {
       const b = bolinhas[i];
       if (!b) { matriz.makeScale(0, 0, 0); bolas.setMatrixAt(i, matriz); continue; }
@@ -183,14 +208,30 @@ function vista3d(el: HTMLElement, ctx: Contexto): Vista {
     }
     bolas.instanceMatrix.needsUpdate = true;
 
+    const pontosTrilha = [...trilha.slice(-(TRILHA_MAX - 1)), ponto];
+    pontosTrilha.forEach((b, i) => { const p = noPlano(b[0], b[1]); posTrilha.set([p.x, y(b[0], b[1]) + 0.012, p.z], i * 3); });
+    geoTrilha.setDrawRange(0, trilha.length ? pontosTrilha.length : 0);
+    geoTrilha.attributes.position.needsUpdate = true;
+    for (let i = 0; i < TRILHA_MAX; i++) {
+      if (i < trilha.length && i < TRILHA_MAX - 1) matriz.makeTranslation(posTrilha[3 * i], posTrilha[3 * i + 1], posTrilha[3 * i + 2]); else matriz.makeScale(0, 0, 0);
+      nosTrilha.setMatrixAt(i, matriz);
+    }
+    nosTrilha.instanceMatrix.needsUpdate = true;
+    linhaAlvo.visible = !!mira;
+    if (mira) {
+      const q = noPlano(mira[0], mira[1]);
+      posAlvo.set([pp.x, yp + 0.03, pp.z, q.x, y(mira[0], mira[1]) + 0.03, q.z]);
+      geoAlvo.attributes.position.needsUpdate = true;
+    }
+
     const a2 = az + (ctx.reduzMovimento || mexeu ? 0 : 0.22 * Math.sin(t * 0.2));
     camera.position.set(alvo.x + raio * Math.sin(a2) * Math.cos(elev), alvo.y + raio * Math.sin(elev), alvo.z + raio * Math.cos(a2) * Math.cos(elev));
     camera.lookAt(alvo);
     render.render(cenario, camera);
 
     CANTOS.forEach((c, i) => naTela(rotCantos[i], c[0] * 1.06, 0, c[1] * 1.06, 'translate(-50%, 0.3em)'));
-    rotPonto.hidden = !ehReal; rotOtimo.hidden = !(otimo && ehReal);
-    rotPonto.textContent = num(f(ponto[0], ponto[1]));
+    rotPonto.hidden = !mostraPonto || !rotuloPonto; rotOtimo.hidden = !otimo;
+    rotPonto.textContent = rotuloPonto;
     naTela(rotPonto, pp.x, yp + 0.07, pp.z, 'translate(-50%, -130%)');
     rotOtimo.textContent = `ótimo: ${num(OTIMO.phi)}`;
     naTela(rotOtimo, po.x, 0, po.z, 'translate(-50%, 0.6em)');
@@ -225,19 +266,24 @@ function vista2d(el: HTMLElement): Vista {
     const [x, y] = [400 + CANTOS[i][0] * 270, 300 + CANTOS[i][1] * 240];
     svg('text', { x, y: i === 0 ? y - 12 : y + 26, 'text-anchor': 'middle', 'font-size': 16 }, s).textContent = n;
   });
+  const linhaAlvo = svg('line', { stroke: '#ffd27a', 'stroke-width': 2.5, 'stroke-dasharray': '6 5' }, s);
+  const linhaTrilha = svg('polyline', { fill: 'none', stroke: '#fff', 'stroke-width': 2.5, 'stroke-linejoin': 'round' }, s);
   const marcaOtimo = svg('circle', { r: 6, fill: '#fff', stroke: '#0b1428', 'stroke-width': 2 }, s);
   const marcador = svg('circle', { r: 10, fill: '#7ea2ff', stroke: '#0b1428', 'stroke-width': 3 }, s);
   const bolas = Array.from({ length: 12 }, () => svg('circle', { r: 7, fill: '#ffd27a', stroke: '#0b1428', 'stroke-width': 2 }, s));
   return {
-    desenha({ f, faixa, relevo, ponto, otimo, bolinhas, ehReal }) {
+    desenha({ f, faixa, relevo, ponto, mostraPonto, otimo, bolinhas, trilha, alvo }) {
       for (const c of celulas) {
         const [r, g, b] = corUso(0.4 + 0.58 * Math.min(1, altura(f, faixa, c.c[0], c.c[1])) * (0.25 + 0.75 * relevo));
         c.e.setAttribute('fill', `rgb(${r} ${g} ${b})`); c.e.setAttribute('stroke', `rgb(${r} ${g} ${b})`);
       }
       const [mx, my] = tx(ponto[0], ponto[1]);
-      marcador.setAttribute('cx', String(mx)); marcador.setAttribute('cy', String(my)); marcador.style.display = ehReal ? '' : 'none';
+      marcador.setAttribute('cx', String(mx)); marcador.setAttribute('cy', String(my)); marcador.style.display = mostraPonto ? '' : 'none';
       const [ox, oy] = tx(OTIMO.direto / DEMANDA, OTIMO.viaC / DEMANDA);
-      marcaOtimo.setAttribute('cx', String(ox)); marcaOtimo.setAttribute('cy', String(oy)); marcaOtimo.style.display = otimo && ehReal ? '' : 'none';
+      marcaOtimo.setAttribute('cx', String(ox)); marcaOtimo.setAttribute('cy', String(oy)); marcaOtimo.style.display = otimo ? '' : 'none';
+      linhaTrilha.setAttribute('points', trilha.length ? [...trilha, ponto].map(b => tx(b[0], b[1]).join(',')).join(' ') : '');
+      linhaAlvo.style.display = alvo ? '' : 'none';
+      if (alvo) { const [ax, ay] = tx(alvo[0], alvo[1]); linhaAlvo.setAttribute('x1', String(mx)); linhaAlvo.setAttribute('y1', String(my)); linhaAlvo.setAttribute('x2', String(ax)); linhaAlvo.setAttribute('y2', String(ay)); }
       bolas.forEach((b, i) => {
         const p = bolinhas[i];
         b.style.display = p ? '' : 'none';
@@ -249,6 +295,13 @@ function vista2d(el: HTMLElement): Vista {
 }
 
 // ------------------------------------------------------------------ a cena
+const FW = frankWolfe([DEMANDA, 0], 30);   // começa em "tudo direto"
+const SUMT_X0: Par = [3.2, 0.4];           // ponto inicial do SUMT: dentro do triângulo, longe do ótimo
+const SUMT = sumt(SUMT_X0, 7);
+const ROTAS = ['direta', 'por C', 'por D'];
+/** Número com dois algarismos significativos (0,41; 0,041; 0,0041...). */
+const sig = (v: number) => v.toLocaleString('pt-BR', { maximumSignificantDigits: 2 });
+
 export const cenaSuperficie: FabricaDeCena = (el, ctx): Cena => {
   const raiz = document.createElement('div');
   raiz.className = 'cena cena-rede cena-superficie';
@@ -259,6 +312,8 @@ export const cenaSuperficie: FabricaDeCena = (el, ctx): Cena => {
       <label class="deslizante">Rota direta <input type="range" data-i="0" min="0" max="${DEMANDA}" step="0.01" aria-label="Fluxo pela rota direta"></label>
       <label class="deslizante">Rota por C <input type="range" data-i="1" min="0" max="${DEMANDA}" step="0.01" aria-label="Fluxo pela rota que passa por C"></label>
       <div class="botoes">
+        <button type="button" data-acao="menos">Passo anterior</button>
+        <button type="button" data-acao="mais">Próximo passo</button>
         <button type="button" data-acao="soltar">Soltar bolinhas</button>
         <button type="button" data-acao="real">Custo real</button>
         <button type="button" data-acao="falsa">E se não fosse convexo?</button>
@@ -270,18 +325,68 @@ export const cenaSuperficie: FabricaDeCena = (el, ctx): Cena => {
   const botao = (a: string) => raiz.querySelector<HTMLButtonElement>(`[data-acao="${a}"]`)!;
   const vista = temWebGL() ? vista3d(raiz.querySelector<HTMLElement>('.mapa')!, ctx) : vista2d(raiz.querySelector<HTMLElement>('.mapa')!);
 
-  let x: [number, number] = [4, 0], relevo = 0, ehReal = true, mostraOtimo = false;
-  let bolinhas: [number, number][] = [];
+  let x: Par = [4, 0], relevo = 0, ehReal = true, mostraOtimo = false;
+  let algo: { tipo: 'fw' | 'sumt'; k: number; fase?: 'custos' | 'alvo' } | null = null;
+  let bolinhas: Par[] = [];
   let cancelaX = () => {}, cancelaRelevo = () => {}, quadroBolas = 0;
+  const fracao = (p: Par): Par => [p[0] / DEMANDA, p[1] / DEMANDA];
 
   function pinta() {
-    const f = ehReal ? real : falsa;
-    vista.desenha({ f, faixa: ehReal ? FAIXA.real : FAIXA.falsa, relevo, ponto: [x[0] / DEMANDA, x[1] / DEMANDA], otimo: mostraOtimo, bolinhas, ehReal });
-    controles[0].value = String(x[0]); controles[1].value = String(x[1]);
-    aviso.innerHTML = ehReal
+    let f: Funcao = ehReal ? real : falsa, faixa: readonly [number, number] = ehReal ? FAIXA.real : FAIXA.falsa;
+    let trilha: Par[] = [], alvo: Par | null = null;
+    let texto = ehReal
       ? `<strong class="leitura">Soma das filas: ${num(phi(x[0], x[1]))}</strong>Direto ${num(x[0])}, por C ${num(x[1])}, por D ${num(DEMANDA - x[0] - x[1])}`
       : `<strong class="perigo">Superfície inventada</strong>Só para comparar: com vários vales, cada bolinha para em um lugar diferente.`;
+
+    if (algo?.tipo === 'fw') {
+      const p = FW[algo.k];
+      trilha = FW.slice(0, algo.k).map(q => fracao(q.x));
+      if (algo.fase === 'custos') {
+        texto = `<strong>Custo marginal de cada rota</strong>Direta ${num(p.marg[0])}, por C ${num(p.marg[1])}, por D ${num(p.marg[2])}. A mais barata agora é a rota ${ROTAS[p.rota]}.`;
+      } else if (algo.fase === 'alvo') {
+        alvo = fracao(p.alvo);
+        texto = `<strong>Alvo: tudo pela rota ${ROTAS[p.rota]}</strong>A linha amarela liga o ponto atual a esse canto. O próximo ponto fica em algum lugar dela.`;
+      } else {
+        texto = `<strong class="leitura">Iteração ${algo.k}: soma das filas ${num(phi(x[0], x[1]), 4)}</strong>Garantia calculada pelo próprio método: no máximo ${sig(p.folga)} acima do ótimo.`;
+      }
+    } else if (algo?.tipo === 'sumt' && algo.k >= 0) {
+      const p = SUMT[algo.k];
+      // No desenho, a borda é avaliada um pouco para dentro: exatamente nela a barreira é infinita,
+      // e a malha ficaria serrilhada. A altura da parede continua caindo junto com μ.
+      const dentro = (v: number) => Math.min(Math.max(v, 0.004), 0.992);
+      f = (b0, b1) => {
+        const c0 = dentro(b0), c1 = Math.min(dentro(b1), 0.996 - c0);
+        return barreira([DEMANDA * c0, DEMANDA * c1], p.mu);
+      };
+      const fundo = barreira(p.x, p.mu);
+      faixa = [fundo, fundo + (FAIXA.real[1] - FAIXA.real[0])];
+      trilha = [SUMT_X0, ...SUMT.slice(0, algo.k).flatMap(q => q.caminho.slice(1))].map(fracao);
+      texto = `<strong class="leitura">Subproblema ${algo.k + 1}: μ = ${sig(p.mu)}</strong>Soma das filas ${num(phi(x[0], x[1]), 4)}. Garantia: no máximo ${sig(p.cota)} acima do ótimo.`;
+    } else if (algo?.tipo === 'sumt') {
+      texto = `<strong class="leitura">Ponto inicial: soma das filas ${num(phi(x[0], x[1]))}</strong>Um ponto qualquer de dentro do triângulo, longe do ótimo.`;
+    }
+
+    vista.desenha({
+      f, faixa, relevo, ponto: fracao(x), mostraPonto: ehReal,
+      // perto do ótimo a etiqueta do ponto ficaria atrás da do ótimo; o valor já está no aviso
+      rotuloPonto: mostraOtimo && Math.hypot(x[0] - OTIMO.direto, x[1] - OTIMO.viaC) < 0.3 ? '' : num(phi(x[0], x[1])), otimo: mostraOtimo && ehReal, bolinhas, trilha, alvo,
+    });
+    controles[0].value = String(x[0]); controles[1].value = String(x[1]);
+    aviso.innerHTML = texto;
     botao('real').setAttribute('aria-pressed', String(ehReal)); botao('falsa').setAttribute('aria-pressed', String(!ehReal));
+    if (algo) {
+      botao('menos').disabled = algo.k <= (algo.tipo === 'sumt' ? -1 : 0) && !algo.fase;
+      botao('mais').disabled = algo.k >= (algo.tipo === 'sumt' ? SUMT.length - 1 : FW.length - 1);
+    }
+  }
+
+  const pontoDoAlgo = (): Par => algo!.tipo === 'fw' ? FW[algo!.k].x : algo!.k < 0 ? SUMT_X0 : SUMT[algo!.k].x;
+  function moveAte(alvo: Par, animar: boolean, ms = 900) {
+    cancelaX();
+    const de: Par = [x[0], x[1]];
+    if (animar && Math.hypot(alvo[0] - de[0], alvo[1] - de[1]) > 1e-9) {
+      cancelaX = transicao(0, 1, ms, t => { x = [de[0] + (alvo[0] - de[0]) * t, de[1] + (alvo[1] - de[1]) * t]; pinta(); });
+    } else { x = [alvo[0], alvo[1]]; pinta(); }
   }
 
   function soltar() {
@@ -289,7 +394,7 @@ export const cenaSuperficie: FabricaDeCena = (el, ctx): Cena => {
     bolinhas = Array.from({ length: 9 }, (_, i) => {
       // pontos espalhados pelo triângulo, sempre os mesmos (sem sorteio)
       const a = ((i * 0.618034 + 0.11) % 1) * 0.9 + 0.03, b = ((i * 0.754878 + 0.37) % 1) * 0.9 + 0.03;
-      return (a + b > 0.97 ? [0.97 - a, 0.97 - b] : [a, b]).map(v => Math.max(0.02, v)) as [number, number];
+      return (a + b > 0.97 ? [0.97 - a, 0.97 - b] : [a, b]).map(v => Math.max(0.02, v)) as Par;
     });
     const f = ehReal ? real : falsa;
     const anda = () => {
@@ -320,16 +425,24 @@ export const cenaSuperficie: FabricaDeCena = (el, ctx): Cena => {
   raiz.querySelector('.botoes')!.addEventListener('click', e => {
     const b = (e.target as HTMLElement).closest('button');
     if (!b) return;
-    if (b.dataset.acao === 'soltar') soltar();
-    else defineFuncao(b.dataset.acao === 'real', !ctx.reduzMovimento);
+    const acao = b.dataset.acao!;
+    if (acao === 'soltar') soltar();
+    else if (acao === 'mais' || acao === 'menos') {
+      if (!algo) return;
+      const min = algo.tipo === 'sumt' ? -1 : 0, max = algo.tipo === 'sumt' ? SUMT.length - 1 : FW.length - 1;
+      algo = { tipo: algo.tipo, k: Math.max(min, Math.min(max, algo.k + (acao === 'mais' ? 1 : algo.fase ? 0 : -1))) };
+      moveAte(pontoDoAlgo(), !ctx.reduzMovimento, 700);
+    } else defineFuncao(acao === 'real', !ctx.reduzMovimento);
   });
 
   return {
     atualiza(estado: Estado, animar) {
       mostraOtimo = !!estado.otimo;
+      algo = estado.fw ? { tipo: 'fw', ...estado.fw } : estado.sumt ? { tipo: 'sumt', ...estado.sumt } : null;
       botao('soltar').hidden = !estado.bolinhas;
       botao('real').hidden = botao('falsa').hidden = !estado.comparar;
-      raiz.querySelectorAll<HTMLElement>('.deslizante').forEach(d => (d.hidden = !!estado.comparar));
+      botao('menos').hidden = botao('mais').hidden = !estado.passos;
+      raiz.querySelectorAll<HTMLElement>('.deslizante').forEach(d => (d.hidden = !!estado.comparar || !!algo));
       cancelAnimationFrame(quadroBolas); bolinhas = [];
       const alvoReal = !estado.falsa;
       if (alvoReal !== ehReal) { ehReal = alvoReal; relevo = 0; }
@@ -337,11 +450,7 @@ export const cenaSuperficie: FabricaDeCena = (el, ctx): Cena => {
       cancelaRelevo();
       if (animar && alvoRelevo !== relevo) cancelaRelevo = transicao(relevo, alvoRelevo, 1100, v => { relevo = v; pinta(); });
       else relevo = alvoRelevo;
-      cancelaX();
-      const alvo = estado.x ?? x, de: [number, number] = [x[0], x[1]];
-      if (animar && estado.x) cancelaX = transicao(0, 1, 900, t => { x = [de[0] + (alvo[0] - de[0]) * t, de[1] + (alvo[1] - de[1]) * t]; pinta(); });
-      else x = [alvo[0], alvo[1]];
-      pinta();
+      moveAte(algo ? pontoDoAlgo() : estado.x ?? x, animar && (!!algo || !!estado.x));
       if (estado.bolinhas && estado.soltaSozinho !== false && !ctx.reduzMovimento) setTimeout(() => { if (botao('soltar').isConnected && !botao('soltar').hidden) soltar(); }, 1300);
     },
     destroi() { cancelaX(); cancelaRelevo(); cancelAnimationFrame(quadroBolas); vista.destroi(); },

@@ -5,8 +5,8 @@ curto nem sempre é o mais rápido, como isso vira um modelo de otimização e c
 
 **Abrir o site:** https://roteamento.pedrovilaca.dev/
 
-Em construção. Por enquanto estão prontos os capítulos 1 a 6 (abertura, o problema, a fila, o
-exemplo dos dois enlaces, o modelo e a convexidade).
+Em construção. Por enquanto estão prontos os capítulos 1 a 9 (abertura, o problema, a fila, o
+exemplo dos dois enlaces, o modelo, a convexidade, Frank-Wolfe, SUMT e Simplex).
 
 ## Como rodar
 
