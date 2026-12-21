@@ -179,3 +179,6 @@ main { display: grid; grid-template-columns: minmax(0, 1.62fr) minmax(0, 1fr); g
 .resumo thead th { font-family: var(--titulo); font-size: 1.15em; color: var(--sinal-claro); }
 .resumo tbody th { color: var(--palco-suave); font-weight: 400; white-space: nowrap; }
 @media (max-width: 600px) { .barras .linha { grid-template-columns: 7.5em 1fr 3.4em; gap: 0.4em; } .resumo { font-size: 0.66em; } .resumo th, .resumo td { padding: 0.4em 0.3em; } }
+
+/* ---------- seletores de rede, carga e roteamento ---------- */
+.cena-rede .grupos { display: flex; flex-wrap: wrap; gap: 0.45em 1.1em; align-items: center; }

@@ -10,23 +10,31 @@ import {
 } from 'three';
 import type { Cena, Contexto, FabricaDeCena } from '../motor';
 import { REDES, fila, somaDasFilas, utilCaminhoMaisCurto, type Rede } from '../lib/rede';
+import { FrankWolfe } from '../lib/fw';
 import { corUso, corUsoCss } from '../lib/cor';
 import { num, pct } from '../lib/fmt';
 import { NOMES } from '../dados/nomes';
 import { CONTORNOS } from '../dados/contornos';
 
-type Modo = 'vazia' | 'curto' | 'otimo';
-interface Estado { rede?: string; carga?: string; modo?: Modo; alternar?: boolean }
+type Modo = 'vazia' | 'curto' | 'pl1' | 'otimo' | 'vivo';
+interface Estado { rede?: string; carga?: string; modo?: Modo; alternar?: boolean; modos?: Modo[]; escolher?: boolean | 'rede' }
+const LEGENDA_USO = (em3d: boolean) => `<span><i class="via livre"></i>Livre</span><span><i class="via lento"></i>Lento</span><span><i class="via parado"></i>Engarrafado</span>${em3d ? '<span><i class="pacote"></i>Pacotes</span>' : ''}`;
 interface Vista { define(util: number[] | null, animar: boolean): void; destroi(): void }
 
 const FILA_MAX = 9.5; // limite da espessura no mapa plano
 const NEUTRO: [number, number, number] = [96, 120, 172];
 
+// Na GÉANT, dois nós ficam muito longe dos outros (Nova York e Israel). No mapa eles são
+// desenhados mais perto da Europa, para o resto da rede não virar um borrão. Só o desenho muda.
+const NO_MAPA: Record<string, { lon: number; lat: number }> = { 'ny1.ny': { lon: -22, lat: 47 }, 'il1.il': { lon: 30, lat: 35.5 } };
+const nosNoMapa = (rede: Rede) => rede.nos.map(n => ({ ...n, ...NO_MAPA[n.id] }));
+
 /** Devolve a função que leva longitude e latitude a x (leste) e z (sul), com a rede cabendo em 2 unidades. */
 function projecao(rede: Rede): (lon: number, lat: number) => { x: number; z: number } {
-  const lat0 = rede.nos.reduce((s, n) => s + n.lat, 0) / rede.nos.length;
+  const nos = nosNoMapa(rede);
+  const lat0 = nos.reduce((s, n) => s + n.lat, 0) / nos.length;
   const k = Math.cos((lat0 * Math.PI) / 180);
-  const xs = rede.nos.map(n => n.lon * k), ys = rede.nos.map(n => n.lat);
+  const xs = nos.map(n => n.lon * k), ys = nos.map(n => n.lat);
   const cx = (Math.min(...xs) + Math.max(...xs)) / 2, cy = (Math.min(...ys) + Math.max(...ys)) / 2;
   const s = 2 / Math.max(Math.max(...xs) - Math.min(...xs), (Math.max(...ys) - Math.min(...ys)) * 1.5);
   return (lon, lat) => ({ x: (lon * k - cx) * s, z: -(lat - cy) * s });
@@ -43,7 +51,7 @@ function temWebGL(): boolean {
 // ------------------------------------------------------------------ vista 3D
 function vista3d(el: HTMLElement, rede: Rede, ctx: Contexto): Vista {
   const proj = projecao(rede);
-  const pos = rede.nos.map(n => proj(n.lon, n.lat));
+  const pos = nosNoMapa(rede).map(n => proj(n.lon, n.lat));
   const m = rede.cap.length;
   const cenario = new Scene();
   const camera = new PerspectiveCamera(30, 1, 0.1, 50);
@@ -236,7 +244,7 @@ function vista3d(el: HTMLElement, rede: Rede, ctx: Contexto): Vista {
 // ------------------------------------------------------------------ vista 2D (sem WebGL)
 function vista2d(el: HTMLElement, rede: Rede): Vista {
   const proj = projecao(rede);
-  const pos = rede.nos.map(n => proj(n.lon, n.lat)).map(p => ({ x: 400 + p.x * 330, y: 270 + p.z * 330 }));
+  const pos = nosNoMapa(rede).map(n => proj(n.lon, n.lat)).map(p => ({ x: 400 + p.x * 330, y: 270 + p.z * 330 }));
   const NS = 'http://www.w3.org/2000/svg';
   const svg = document.createElementNS(NS, 'svg');
   svg.setAttribute('viewBox', '0 0 800 540');
@@ -283,6 +291,9 @@ function vista2d(el: HTMLElement, rede: Rede): Vista {
 }
 
 // ------------------------------------------------------------------ a cena
+const ROTULO_MODO: Record<string, string> = { curto: 'Caminho mais curto', pl1: 'Equilibrar o uso', otimo: 'Mínimo atraso' };
+const nomeDoNo = (rede: Rede, i: number) => (rede.id === 'germany50' ? rede.nos[i].id : NOMES[rede.nos[i].id] ?? '');
+
 export const cenaRede: FabricaDeCena = (el, ctx): Cena => {
   const raiz = document.createElement('div');
   raiz.className = 'cena cena-rede';
@@ -290,73 +301,144 @@ export const cenaRede: FabricaDeCena = (el, ctx): Cena => {
     <div class="mapa"></div>
     <div class="aviso-palco" aria-live="polite"></div>
     <div class="controles">
-      <div class="botoes" role="group" aria-label="Roteamento mostrado">
-        <button type="button" data-modo="curto">Caminho mais curto</button>
-        <button type="button" data-modo="otimo">Mínimo atraso</button>
+      <div class="grupos">
+        <div class="botoes" data-grupo="rede" role="group" aria-label="Rede">
+          ${Object.values(REDES).map(r => `<button type="button" data-v="${r.id}">${r.nome}</button>`).join('')}
+        </div>
+        <div class="botoes" data-grupo="carga" role="group" aria-label="Carga">
+          ${['0.5', '0.7', '0.9'].map(c => `<button type="button" data-v="${c}">Carga ${c.replace('.', ',')}</button>`).join('')}
+        </div>
+        <div class="botoes" data-grupo="modo" role="group" aria-label="Roteamento mostrado"></div>
+        <div class="botoes" data-grupo="vivo"><button type="button" data-v="rodar">Rodar o Frank-Wolfe</button></div>
       </div>
       <div class="legenda"></div>
     </div>`;
   el.appendChild(raiz);
   const mapa = raiz.querySelector<HTMLElement>('.mapa')!;
   const aviso = raiz.querySelector<HTMLElement>('.aviso-palco')!;
-  const botoes = raiz.querySelector<HTMLElement>('.botoes')!;
+  const grupo = (g: string) => raiz.querySelector<HTMLElement>(`[data-grupo="${g}"]`)!;
   const legenda = raiz.querySelector<HTMLElement>('.legenda')!;
+  const botaoVivo = grupo('vivo').querySelector('button')!;
   const em3d = temWebGL();
 
   let vista: Vista | null = null;
-  let idRede = '', carga = '0.5';
+  let idRede = '', carga = '0.5', modo: Modo = 'vazia';
+  let fw: FrankWolfe | null = null, quadro = 0, rodando = false;
   const curto = new Map<string, number[]>();
 
-  function pinta(modo: Modo, animar: boolean) {
+  function trocaRede(id: string) {
+    if (id === idRede) return false;
+    vista?.destroi();
+    mapa.replaceChildren();
+    idRede = id;
+    vista = em3d ? vista3d(mapa, REDES[idRede], ctx) : vista2d(mapa, REDES[idRede]);
+    return true;
+  }
+  function para() { rodando = false; cancelAnimationFrame(quadro); botaoVivo.textContent = 'Rodar o Frank-Wolfe'; }
+
+  function marca() {
+    const marcaGrupo = (g: string, v: string) => grupo(g).querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === v)));
+    marcaGrupo('rede', idRede); marcaGrupo('carga', carga); marcaGrupo('modo', modo);
+  }
+
+  function pintaVivo() {
+    const rede = REDES[idRede], otimo = rede.cargas[carga].phiOtimo;
+    if (!fw) fw = new FrankWolfe(rede, carga);
+    vista!.define(fw.util(), false);
+    const erro = fw.phi / otimo - 1;
+    const falta = erro < 0.0001 ? 'menos de 0,01%' : erro < 0.01 ? `${num(erro * 100, 2)}%` : `${num(erro * 100, 0)}%`;
+    aviso.innerHTML = `<strong class="leitura">Iteração ${fw.k.toLocaleString('pt-BR')}: soma das filas ${num(fw.phi)}</strong>O ótimo calculado na pesquisa é ${num(otimo)}. Falta ${falta}.`;
+    legenda.innerHTML = LEGENDA_USO(em3d);
+  }
+
+  function roda() {
+    if (rodando) { para(); return; }
     const rede = REDES[idRede];
+    if (!fw || fw.folga <= 1e-4 * fw.phi || fw.k >= 20000) fw = new FrankWolfe(rede, carga);
+    rodando = true;
+    botaoVivo.textContent = 'Pausar';
+    // O cálculo inteiro leva menos de um segundo nas redes menores. Para dar tempo de ver, o ritmo
+    // segue o relógio: começa em poucas iterações por segundo e acelera aos poucos.
+    const k0 = fw.k, inicio = performance.now();
+    const t0k = Math.log(Math.max(1, k0)) * 0.75; // retoma no ritmo em que estava ao pausar
+    const anda = () => {
+      if (!rodando || !fw) return;
+      const t = (performance.now() - inicio) / 1000;
+      const alvo = k0 === 0 ? 8 * t + Math.exp(t / 0.75) - 1 : Math.exp((t0k + t) / 0.75);
+      const t0 = performance.now();
+      while (fw.k < alvo && performance.now() - t0 < 12 && fw.folga > 1e-4 * fw.phi && fw.k < 20000) fw.passo();
+      pintaVivo();
+      if (fw.folga <= 1e-4 * fw.phi || fw.k >= 20000) {
+        para();
+        botaoVivo.textContent = 'Rodar de novo';
+        aviso.innerHTML += fw.k >= 20000 ? ' Parou no limite de 20.000 iterações.' : ' Parou: a folga chegou a 0,01%.';
+        return;
+      }
+      quadro = requestAnimationFrame(anda);
+    };
+    anda();
+  }
+
+  function pinta(animar: boolean) {
+    const rede = REDES[idRede], dados = rede.cargas[carga];
+    marca();
+    if (modo === 'vivo') { pintaVivo(); return; }
     let util: number[] | null = null;
     if (modo === 'curto') {
       const chave = `${idRede}/${carga}`;
       if (!curto.has(chave)) curto.set(chave, utilCaminhoMaisCurto(rede, carga));
       util = curto.get(chave)!;
-    } else if (modo === 'otimo') util = rede.cargas[carga].utilOtimo;
+    } else if (modo === 'pl1') util = dados.utilPl1;
+    else if (modo === 'otimo') util = dados.utilOtimo;
     vista!.define(util, animar);
 
-    botoes.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.modo === modo)));
-        legenda.innerHTML = util
-      ? `<span><i class="via livre"></i>Livre</span><span><i class="via lento"></i>Lento</span><span><i class="via parado"></i>Engarrafado</span>${em3d ? '<span><i class="pacote"></i>Pacotes</span>' : ''}`
-      : `<span>Largura da via: capacidade do enlace</span>`;
+    legenda.innerHTML = util ? LEGENDA_USO(em3d) : `<span>Largura da via: capacidade do enlace</span>`;
     if (!util) {
       aviso.innerHTML = `<strong>${rede.nome}</strong>${rede.nos.length} nós ligados por ${rede.cap.length / 2} enlaces de mão dupla`;
       return;
     }
-    const acima = new Set<string>();
-    util.forEach((u, a) => { if (u >= 1) acima.add([rede.cauda[a], rede.cabeca[a]].sort().join('-')); });
     const pior = util.indexOf(Math.max(...util));
     const maior = util[pior];
-    if (acima.size) {
-      const de = NOMES[rede.nos[rede.cauda[pior]].id], ate = NOMES[rede.nos[rede.cabeca[pior]].id];
-      const qual = de && ate ? `A via de ${de} a ${ate}` : 'A via mais carregada';
-      aviso.innerHTML = `<strong class="perigo">Engarrafou</strong>${qual} recebe ${num(maior, 1)} vezes mais tráfego do que suporta. A fila ali cresce sem parar.`;
-    } else {
-      aviso.innerHTML = `<strong class="fluindo">Tudo fluindo</strong>Nenhuma via passa de ${pct(maior)} da capacidade. Soma das filas: ${num(somaDasFilas(util))} pacotes.`;
+    if (maior >= 1) {
+      const de = nomeDoNo(rede, rede.cauda[pior]), ate = nomeDoNo(rede, rede.cabeca[pior]);
+      const qual = de && ate ? `A via ${de}–${ate}` : "A via mais carregada";
+      const quantas = new Set(util.flatMap((u, a) => (u >= 1 ? [[rede.cauda[a], rede.cabeca[a]].sort().join('-')] : []))).size;
+      aviso.innerHTML = `<strong class="perigo">Engarrafou${quantas > 1 ? ` em ${quantas} vias` : ''}</strong>${qual} recebe ${num(maior, 1)} vezes mais tráfego do que suporta. A fila ali cresce sem parar.`;
+      return;
     }
+    const soma = somaDasFilas(util), excesso = soma / dados.phiOtimo - 1;
+    const comparacao = modo === 'otimo' ? ' É o mínimo possível.' : ` São ${num(excesso * 100, 0)}% acima do mínimo possível.`;
+    const titulo = modo === 'pl1' ? 'Uso equilibrado' : 'Tudo fluindo';
+    aviso.innerHTML = `<strong class="fluindo">${titulo}</strong>Nenhuma via passa de ${pct(maior)} da capacidade. Soma das filas: ${num(soma)} pacotes.${comparacao}`;
   }
 
-  botoes.addEventListener('click', e => {
+  raiz.querySelector('.grupos')!.addEventListener('click', e => {
     const b = (e.target as HTMLElement).closest('button');
-    if (b) pinta(b.dataset.modo as Modo, !ctx.reduzMovimento);
+    if (!b) return;
+    const g = (b.parentElement as HTMLElement).dataset.grupo!, v = b.dataset.v!;
+    if (g === 'vivo') { roda(); return; }
+    para(); fw = null;
+    let animar = !ctx.reduzMovimento;
+    if (g === 'rede') { if (trocaRede(v)) animar = false; }
+    else if (g === 'carga') carga = v;
+    else modo = v as Modo;
+    pinta(animar);
   });
 
   return {
     atualiza(estado: Estado, animar) {
-      const novaRede = estado.rede ?? 'abilene';
+      para(); fw = null;
       carga = estado.carga ?? '0.5';
-      if (novaRede !== idRede) {
-        vista?.destroi();
-        mapa.replaceChildren();
-        idRede = novaRede;
-        vista = em3d ? vista3d(mapa, REDES[idRede], ctx) : vista2d(mapa, REDES[idRede]);
-        animar = false;
-      }
-      botoes.hidden = !estado.alternar;
-      pinta(estado.modo ?? 'vazia', animar);
+      modo = estado.modo ?? 'vazia';
+      if (trocaRede(estado.rede ?? 'abilene')) animar = false;
+      const modos = estado.modos ?? (estado.alternar ? ['curto', 'otimo'] : []);
+      grupo('modo').innerHTML = modos.map(m => `<button type="button" data-v="${m}">${ROTULO_MODO[m]}</button>`).join('');
+      grupo('modo').hidden = !modos.length;
+      grupo('rede').hidden = !estado.escolher;
+      grupo('carga').hidden = estado.escolher !== true;
+      grupo('vivo').hidden = modo !== 'vivo';
+      pinta(animar);
     },
-    destroi() { vista?.destroi(); },
+    destroi() { para(); vista?.destroi(); },
   };
 };

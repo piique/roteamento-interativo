@@ -11,8 +11,9 @@ import { cenaConvergencia } from './cenas/convergencia';
 import { parte1 } from './telas/parte1';
 import { parte2 } from './telas/parte2';
 import { parte3 } from './telas/parte3';
+import { parte4 } from './telas/parte4';
 
-apresentacao([...parte1, ...parte2, ...parte3], {
+apresentacao([...parte1, ...parte2, ...parte3, ...parte4], {
   rede: cenaRede, fila: cenaFila, dois: cenaDois, quadro: cenaQuadro, modelo: cenaModelo, superficie: cenaSuperficie,
   tangentes: cenaTangentes, convergencia: cenaConvergencia,
 });
